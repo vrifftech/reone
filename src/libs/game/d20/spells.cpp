@@ -226,6 +226,14 @@ static const std::array<std::pair<const char *, int>, 3> kMenuSlotColumns {{{"fo
 static constexpr int kHostileMenuGroup = 1;
 static constexpr int kFriendlyMenuGroup = 3;
 
+// A power's place on the power charts: its first menu place.
+static std::optional<SpellMenuPlace> getPowerChartPlace(const Spell &spell) {
+    if (spell.menuPlaces.empty()) {
+        return std::nullopt;
+    }
+    return spell.menuPlaces.front();
+}
+
 // With merged tiers, a power of the higher slot of a pair takes the place of
 // an entry in the lower one.
 static constexpr int kLowerTierSlot1 = 16;
@@ -464,6 +472,118 @@ std::optional<std::reference_wrapper<const RangeRow>> Spells::findRange(int row)
 std::shared_ptr<Spell> Spells::get(SpellType type) const {
     auto it = _spells.find(type);
     return it != _spells.end() ? it->second : nullptr;
+}
+
+std::vector<PowerChartRow> Spells::getPowerChart(const CreatureClass &clazz) const {
+    return chartRows(
+        [this, &clazz](const Spell &root) {
+            return !_tsl || static_cast<bool>(root.getLevelForClass(clazz.type()));
+        },
+        [](const Spell &, int) {
+            return true;
+        },
+        [](const Spell &) {
+            return false;
+        });
+}
+
+bool ISpells::isSecretPower(SpellType type) {
+    switch (type) {
+    case SpellType::ForceSight:
+    case SpellType::ForceCrush:
+    case SpellType::Precognition:
+    case SpellType::BattlePrecognition:
+    case SpellType::ForceEnlightenment:
+    case SpellType::BeastTrick:
+    case SpellType::BreathControl:
+        return true;
+    default:
+        return false;
+    }
+}
+
+std::vector<PowerChartRow> Spells::getKnownPowerChart(
+    const std::function<bool(const Spell &power, int column)> &known,
+    bool secretPowers) const {
+    return chartRows(
+        [&known](const Spell &root) {
+            return known(root, 0);
+        },
+        [&known](const Spell &follower, int column) {
+            return known(follower, column);
+        },
+        [secretPowers](const Spell &root) {
+            return secretPowers && isSecretPower(root.type);
+        });
+}
+
+// The charts take the powers in row order.
+std::vector<PowerChartRow> Spells::chartRows(
+    const std::function<bool(const Spell &root)> &rootShown,
+    const std::function<bool(const Spell &follower, int column)> &followerShown,
+    const std::function<bool(const Spell &root)> &secretRoot) const {
+    struct Entry {
+        SpellType type;
+        SpellMenuPlace place;
+    };
+    std::vector<std::shared_ptr<Spell>> rows;
+    rows.reserve(_spells.size());
+    for (const auto &[type, spell] : _spells) {
+        rows.push_back(spell);
+    }
+    std::sort(rows.begin(), rows.end(), [](const std::shared_ptr<Spell> &left, const std::shared_ptr<Spell> &right) {
+        return static_cast<int>(left->type) < static_cast<int>(right->type);
+    });
+    std::vector<Entry> entries;
+    for (const auto &spell : rows) {
+        const bool charted = spell->userType == kSpellUserTypeForcePower || (_tsl && spell->userType == kSpellUserTypeForm);
+        if (!charted || spell->nameStrRef == 0) {
+            continue;
+        }
+        auto place = getPowerChartPlace(*spell);
+        if (place) {
+            entries.push_back(Entry {spell->type, *place});
+        }
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry &left, const Entry &right) {
+        if (left.place.priority != right.place.priority) {
+            return left.place.priority < right.place.priority;
+        }
+        if (left.place.group != right.place.group) {
+            return left.place.group > right.place.group;
+        }
+        return left.place.slot < right.place.slot;
+    });
+
+    std::vector<PowerChartRow> result;
+    for (size_t i = 0; i < entries.size() && entries[i].place.priority == 0; ++i) {
+        const Entry &root = entries[i];
+        const Spell &rootSpell = *_spells.at(root.type);
+        if (!rootShown(rootSpell)) {
+            if (secretRoot(rootSpell)) {
+                PowerChartRow secret;
+                secret.slots[0] = root.type;
+                secret.secret = true;
+                result.push_back(secret);
+            }
+            continue;
+        }
+        PowerChartRow row;
+        row.slots[0] = root.type;
+        // A later match takes the slot over, until both slots are filled.
+        for (size_t j = i + 1; j < entries.size() && (!row.slots[1] || !row.slots[2]); ++j) {
+            const SpellMenuPlace &place = entries[j].place;
+            if (place.group != root.place.group || place.slot != root.place.slot) {
+                continue;
+            }
+            if ((place.priority == 1 || place.priority == 2) &&
+                followerShown(*_spells.at(entries[j].type), place.priority)) {
+                row.slots[place.priority] = entries[j].type;
+            }
+        }
+        result.push_back(row);
+    }
+    return result;
 }
 
 bool Spells::isLevelUpCandidate(

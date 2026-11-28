@@ -132,6 +132,13 @@ constexpr glm::vec3 kTSLColorNewText = glm::vec3(0.1f, 0.7f, 0.55f);
 constexpr glm::vec3 kTSLColorBonus = glm::vec3(0.95f, 0.66f, 0.3f);
 /** The yellow KotOR's in-game screens light the active entry in, and both titles show a save made with cheats in. */
 constexpr glm::vec3 kColorYellow = kK1ColorYellow;
+/** The green KotOR's in-game screens show raised values in, and both titles healing. */
+constexpr glm::vec3 kColorGreen = kK1ColorGreen;
+/**
+ * The white both titles' screens give a highlight or border that stands out,
+ * as KotOR's workbench button's frame with something to act on.
+ */
+constexpr glm::vec3 kColorWhite = kK1ColorEnabledIcon;
 /** The colour of raised values on TSL's in-game screens. */
 constexpr glm::vec3 kTSLColorNewBonus = kTSLColorBonus;
 /** The colour TSL gives the text of a disabled label or button. */

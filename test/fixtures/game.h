@@ -150,6 +150,8 @@ public:
     MOCK_METHOD(std::vector<FeatType>, getChoosableFeats, (const FeatChoice &choice), (const override));
     MOCK_METHOD(bool, hasPrerequisites, (FeatType type, const CreatureAttributes &attributes, const std::set<FeatType> &effectFeats, const std::set<FeatType> &chosen), (const override));
     MOCK_METHOD(std::vector<FeatDisplayEntry>, getLevelUpDisplayEntries, (const CreatureAttributes &attributes, const CreatureClass &clazz), (const override));
+    MOCK_METHOD(std::vector<FeatChartRow>, getFeatChart, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::string &tag, bool bonus), (const override));
+    MOCK_METHOD(std::vector<FeatChartRow>, getOwnedFeatChart, (const CreatureAttributes &attributes, const std::set<FeatType> &effectFeats), (const override));
     MOCK_METHOD(std::vector<FeatType>, addGrantedFeats, (CreatureAttributes & attributes, std::optional<RacialType> race, int experience, const std::string &tag, bool newCharacter), (const override));
 };
 
@@ -230,6 +232,8 @@ public:
     MOCK_METHOD(std::shared_ptr<Spell>, get, (SpellType type), (const override));
     MOCK_METHOD(const RangeRow &, range, (int row), (const override));
     MOCK_METHOD((std::optional<std::reference_wrapper<const RangeRow>>), findRange, (int row), (const override));
+    MOCK_METHOD(std::vector<PowerChartRow>, getPowerChart, (const CreatureClass &clazz), (const override));
+    MOCK_METHOD(std::vector<PowerChartRow>, getKnownPowerChart, ((const std::function<bool(const Spell &, int)> &known), bool secretPowers), (const override));
     MOCK_METHOD(bool, isLevelUpCandidate, (SpellType type, const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen), (const override));
     MOCK_METHOD(std::vector<SpellType>, getLevelUpCandidates, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen), (const override));
     MOCK_METHOD(std::vector<SpellDisplayEntry>, getLevelUpDisplayEntries, (const CreatureAttributes &attributes, const CreatureClass &clazz, const std::set<SpellType> &chosen, bool ownedForms), (const override));

@@ -62,6 +62,9 @@ static constexpr int kSkillsViewTutorial = 36;
 static constexpr int kFeatsViewTutorial = 37;
 static constexpr int kPowersViewTutorial = 38;
 
+/** TSL's icon of a power a player-made character has yet to learn. */
+static constexpr char kSecretPowerIcon[] = "ip_secret";
+
 void AbilitiesMenu::onGUILoaded() {
     loadBackground(BackgroundType::Menu);
     bindControls();
@@ -103,8 +106,10 @@ void AbilitiesMenu::onGUILoaded() {
     };
     auto &scrollBar = *_controls.LB_ABILITY->scrollBarOrNull();
     _listScrollBarExtent = scrollBar.extent();
+    // The chart shows what the character owns.
     _chain = addIconSelectionChain(
-        *_gui, _game, _services, "ICONCHAIN_ABILITIES", *_controls.LB_ABILITY, _hilightColor, std::move(callbacks));
+        *_gui, _game, _services, "ICONCHAIN_ABILITIES", *_controls.LB_ABILITY, _hilightColor, std::move(callbacks),
+        IconChainLook::Owned);
     _chainScrollBarExtent = scrollBar.extent();
     _chain->setVisible(false);
 
@@ -267,46 +272,23 @@ void AbilitiesMenu::showSkill(SkillType skill) {
     describe(maybeSkillInfo->second.name, maybeSkillInfo->second.description);
 }
 
-// The feats view chains the feats the character holds, each chain from its
-// first feat; TSL leaves out two feats no character chooses.
+// The feats view charts the feats the character holds, each chain from its
+// first feat; TSL leaves out the feats no character chooses.
 void AbilitiesMenu::showFeatsView(const Creature &character) {
-    const auto &attributes = character.attributes();
-    std::vector<FeatDisplayEntry> entries;
-    for (auto &entry : _services.game.feats.getLevelUpDisplayEntries(attributes, *attributes.classLevels().back().first)) {
-        if (!attributes.hasFeat(entry.type)) {
-            continue;
-        }
-        if (_game.isTSL() && (entry.type == FeatType::ComplexUnarmedAnims || entry.type == FeatType::MineImmunity)) {
-            continue;
-        }
-        entries.push_back(entry);
-    }
-    auto positions = getFeatIconPositions(entries);
-
-    _chain->clearItems();
+    auto chart = _services.game.feats.getOwnedFeatChart(character.attributes(), character.effectFeats());
     _chain->clearLinks();
-    _chain->setColumnCount(kIconSelectionColumnCount);
-    for (const auto &entry : entries) {
-        IconChain::Item item;
-        item.tag = std::to_string(static_cast<int>(entry.type));
-        item.column = positions.at(entry.type).x;
-        item.row = positions.at(entry.type).y;
-        item.iconTexture = _services.game.feats.get(entry.type)->icon;
-        item.state = IconChain::State::Owned;
-        _chain->addItem(std::move(item));
-    }
+    addFeatChartItems(*_chain, chart, _services.game.feats);
     // A feat leads to the next of its chain beside it.
-    for (size_t i = 1; i < entries.size(); ++i) {
-        const auto &source = entries[i - 1];
-        const auto &target = entries[i];
-        const auto &from = positions.at(source.type);
-        const auto &to = positions.at(target.type);
-        if (from.y == to.y && to.x == from.x + 1) {
-            _chain->addLink({std::to_string(static_cast<int>(source.type)), std::to_string(static_cast<int>(target.type))});
+    for (const auto &row : chart) {
+        for (size_t column = 1; column < row.size(); ++column) {
+            if (row[column - 1] == FeatType::Invalid || row[column] == FeatType::Invalid) {
+                continue;
+            }
+            _chain->addLink({chartTag(static_cast<int>(row[column - 1])), chartTag(static_cast<int>(row[column]))});
         }
     }
-    if (!entries.empty()) {
-        _chain->focusItem(std::to_string(static_cast<int>(entries.front().type)));
+    if (!chart.empty()) {
+        _chain->focusItem(chartTag(static_cast<int>(chart.front()[0])));
     }
 }
 
@@ -320,40 +302,30 @@ void AbilitiesMenu::showPowersView(const Creature &character) {
     _controls.LBL_BONUSVAL->setTextMessage("");
     _controls.LBL_TOTALVAL->setTextMessage("");
 
+    // In TSL a player-made character sees each power it has yet to learn
+    // of those kept secret as a row of its own, under the secret icon; it
+    // is described as the power it stands for.
     const auto &attributes = character.attributes();
-    std::vector<SpellDisplayEntry> entries;
-    for (auto &entry : _services.game.spells.getLevelUpDisplayEntries(attributes, *attributes.classLevels().back().first, {}, true)) {
-        if (entry.visible && entry.known) {
-            entries.push_back(std::move(entry));
-        }
-    }
-    auto positions = getPowerIconPositions(entries);
-
-    _chain->clearItems();
+    const bool secretPowers = _game.isTSL() && character.isPlayerCreated();
+    auto chart = _services.game.spells.getKnownPowerChart(
+        [&attributes](const Spell &power, int) { return attributes.hasSpell(power.type); }, secretPowers);
     _chain->clearLinks();
-    _chain->setColumnCount(kIconSelectionColumnCount);
-    for (const auto &entry : entries) {
-        IconChain::Item item;
-        item.tag = std::to_string(static_cast<int>(entry.type));
-        item.column = positions.at(entry.type).x;
-        item.row = positions.at(entry.type).y;
-        item.iconTexture = entry.icon;
-        item.state = IconChain::State::Owned;
-        _chain->addItem(std::move(item));
+    std::shared_ptr<Texture> secretIcon;
+    if (secretPowers) {
+        secretIcon = _services.resource.textures.get(kSecretPowerIcon, TextureUsage::GUI);
     }
+    addPowerChartItems(*_chain, chart, _services.game.spells, secretIcon);
     // A power leads to the one beside it that it opens.
-    for (const auto &entry : entries) {
-        if (!entry.displayParent || positions.count(*entry.displayParent) == 0) {
-            continue;
-        }
-        const auto &from = positions.at(*entry.displayParent);
-        const auto &to = positions.at(entry.type);
-        if (from.y == to.y && to.x == from.x + 1) {
-            _chain->addLink({std::to_string(static_cast<int>(*entry.displayParent)), std::to_string(static_cast<int>(entry.type))});
+    for (const auto &row : chart) {
+        for (size_t column = 1; column < row.slots.size(); ++column) {
+            if (!row.slots[column - 1] || !row.slots[column]) {
+                continue;
+            }
+            _chain->addLink({chartTag(static_cast<int>(*row.slots[column - 1])), chartTag(static_cast<int>(*row.slots[column]))});
         }
     }
-    if (!entries.empty()) {
-        _chain->focusItem(std::to_string(static_cast<int>(entries.front().type)));
+    if (!chart.empty()) {
+        _chain->focusItem(chartTag(static_cast<int>(*chart.front().slots[0])));
     }
 }
 
