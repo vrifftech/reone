@@ -85,14 +85,6 @@ protected:
         return *guardian;
     }
 
-    static const SpellDisplayEntry &getEntry(const std::vector<SpellDisplayEntry> &entries, SpellType type) {
-        auto maybeEntry = std::find_if(entries.begin(), entries.end(), [&](const SpellDisplayEntry &entry) {
-            return entry.type == type;
-        });
-        EXPECT_NE(maybeEntry, entries.end());
-        return *maybeEntry;
-    }
-
     static std::vector<std::vector<int>> getChartTypes(const std::vector<PowerChartRow> &chart) {
         std::vector<std::vector<int>> result;
         for (const auto &row : chart) {
@@ -227,46 +219,6 @@ TEST_F(SpellsTest, should_split_prerequisites_on_underscores_and_colons_and_igno
     EXPECT_TRUE(spells->get(static_cast<SpellType>(1))->prerequisites.empty());
 }
 
-TEST_F(SpellsTest, should_build_k1_display_chains_from_prerequisites_in_source_root_order) {
-    auto table = makeSpellsTable(
-        {"name", "prerequisites", "usertype", "guardian"},
-        51,
-        {{static_cast<int>(SpellType::ForcePush), {{"name", "1"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceWhirlwind), {{"name", "1"}, {"prerequisites", "23"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceWave), {{"name", "1"}, {"prerequisites", "23_27"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::Shock), {{"name", "1"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::Lightning), {{"name", "1"}, {"prerequisites", "43"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceStorm), {{"name", "1"}, {"prerequisites", "43_35"}, {"usertype", "1"}, {"guardian", "0"}}}});
-    load(std::move(table));
-
-    CreatureAttributes attributes;
-    auto entries = spells->getLevelUpDisplayEntries(attributes, getGuardian(), {});
-    std::vector<SpellType> visibleTypes;
-    for (const auto &entry : entries) {
-        if (entry.visible) {
-            visibleTypes.push_back(entry.type);
-        }
-    }
-
-    EXPECT_THAT(visibleTypes, ElementsAre(
-                                  SpellType::ForcePush,
-                                  SpellType::ForceWhirlwind,
-                                  SpellType::ForceWave,
-                                  SpellType::Shock,
-                                  SpellType::Lightning,
-                                  SpellType::ForceStorm));
-
-    const auto &wave = getEntry(entries, SpellType::ForceWave);
-    EXPECT_EQ(wave.displayParent, SpellType::ForceWhirlwind);
-    EXPECT_EQ(wave.chainRoot, SpellType::ForcePush);
-    EXPECT_EQ(wave.visualDepth, 2);
-
-    const auto &storm = getEntry(entries, SpellType::ForceStorm);
-    EXPECT_EQ(storm.displayParent, SpellType::Lightning);
-    EXPECT_EQ(storm.chainRoot, SpellType::Shock);
-    EXPECT_EQ(storm.visualDepth, 2);
-}
-
 TEST_F(SpellsTest, should_chart_friendly_then_passive_then_hostile_powers_by_slot_with_fixed_columns) {
     const std::vector<std::string> columns {"name", "usertype", "guardian", "sithlord", "forcefriendly", "forcehostile", "forcepassive", "forcepriority", "prerequisites"};
     auto power = [](std::string usertype, std::string guardian, std::string group, std::string slot, std::string priority) {
@@ -350,30 +302,6 @@ TEST_F(SpellsTest, should_expose_known_and_chosen_prerequisites_as_candidate_con
     EXPECT_THAT(spells->getLevelUpCandidates(attributes, getGuardian(), chosen), ElementsAre(SpellType::ForceWave));
 }
 
-TEST_F(SpellsTest, should_build_tsl_chains_from_prerequisites_when_pips_do_not_express_depth) {
-    auto table = makeSpellsTable(
-        {"name", "pips", "prerequisites", "usertype", "guardian"},
-        138,
-        {{static_cast<int>(SpellType::Cure), {{"name", "1"}, {"pips", "2"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::Heal), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "10"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::MasterHeal), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "10_28"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ForceBarrier), {{"name", "1"}, {"pips", "3"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::ImprovedForceBarrier), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "135"}, {"usertype", "1"}, {"guardian", "0"}}},
-         {static_cast<int>(SpellType::MasterForceBarrier), {{"name", "1"}, {"pips", "3"}, {"prerequisites", "135_136"}, {"usertype", "1"}, {"guardian", "0"}}}});
-    load(std::move(table));
-
-    CreatureAttributes attributes;
-    auto entries = spells->getLevelUpDisplayEntries(attributes, getGuardian(), {});
-
-    EXPECT_EQ(getEntry(entries, SpellType::Heal).visualDepth, 1);
-    EXPECT_EQ(getEntry(entries, SpellType::MasterHeal).visualDepth, 2);
-    EXPECT_EQ(getEntry(entries, SpellType::ImprovedForceBarrier).visualDepth, 1);
-    EXPECT_EQ(getEntry(entries, SpellType::MasterForceBarrier).visualDepth, 2);
-    EXPECT_EQ(spells->get(SpellType::ForceBarrier)->pips, 3);
-    EXPECT_EQ(spells->get(SpellType::ImprovedForceBarrier)->pips, 3);
-    EXPECT_EQ(spells->get(SpellType::MasterForceBarrier)->pips, 3);
-}
-
 TEST_F(SpellsTest, should_offer_only_named_powers_the_class_has_a_level_for) {
     auto table = makeSpellsTable(
         {"name", "usertype", "guardian"},
@@ -394,32 +322,6 @@ TEST_F(SpellsTest, should_offer_only_named_powers_the_class_has_a_level_for) {
     EXPECT_FALSE(spells->isLevelUpCandidate(static_cast<SpellType>(5), attributes, getGuardian(), {}));
     EXPECT_THAT(spells->getLevelUpCandidates(attributes, getGuardian(), {}),
                 ElementsAre(static_cast<SpellType>(0), static_cast<SpellType>(3)));
-}
-
-TEST_F(SpellsTest, should_filter_non_picker_rows_and_preserve_class_gate_locking) {
-    auto table = makeSpellsTable(
-        {"name", "usertype", "guardian"},
-        5,
-        {{0, {{"name", "1"}, {"usertype", "1"}, {"guardian", "2"}}},
-         {1, {{"name", "1"}, {"usertype", "4"}, {"guardian", "0"}}},
-         {2, {{"name", "1"}, {"usertype", "6"}, {"guardian", "0"}}},
-         {3, {{"name", "1"}, {"usertype", "-2"}, {"guardian", "0"}}},
-         {4, {{"name", "1"}, {"usertype", "1"}, {"guardian", "-1"}}}});
-    load(std::move(table));
-
-    CreatureAttributes attributes;
-    auto entries = spells->getLevelUpDisplayEntries(attributes, getGuardian(), {});
-    EXPECT_TRUE(getEntry(entries, static_cast<SpellType>(0)).visible);
-    EXPECT_EQ(getEntry(entries, static_cast<SpellType>(0)).availability, SpellAvailability::LockedClassLevel);
-    EXPECT_FALSE(getEntry(entries, static_cast<SpellType>(1)).visible);
-    EXPECT_FALSE(getEntry(entries, static_cast<SpellType>(2)).visible);
-    EXPECT_FALSE(getEntry(entries, static_cast<SpellType>(3)).visible);
-    EXPECT_FALSE(getEntry(entries, static_cast<SpellType>(4)).visible);
-
-    attributes.addClassLevels(&getGuardian(), 1);
-    entries = spells->getLevelUpDisplayEntries(attributes, getGuardian(), {});
-    EXPECT_EQ(getEntry(entries, static_cast<SpellType>(0)).availability, SpellAvailability::Selectable);
-    EXPECT_TRUE(spells->isLevelUpCandidate(static_cast<SpellType>(0), attributes, getGuardian(), {}));
 }
 
 TEST_F(SpellsTest, should_compare_a_powers_class_level_with_the_new_total_character_level) {
@@ -557,22 +459,6 @@ TEST_F(GrantedPowersTest, should_grant_no_powers_in_k1) {
         levelUp(guardian);
     }
     EXPECT_TRUE(guardian.spells().empty());
-}
-
-TEST_F(GrantedPowersTest, should_show_a_granted_power_as_known_on_the_powers_screen) {
-    auto table = makeSpellsTable(
-        {"name", "usertype", "sithlord"},
-        static_cast<int>(SpellType::CrushOppositionI) + 1,
-        {{static_cast<int>(SpellType::CrushOppositionI), {{"name", "1"}, {"usertype", "1"}, {"sithlord", "1"}}}});
-    load(std::move(table), GameID::TSL);
-
-    CreatureAttributes sithLord;
-    sithLord.addClassLevels(&getClass(ClassType::SithLord), 1);
-    spells->addGrantedPowers(sithLord);
-
-    auto entries = spells->getLevelUpDisplayEntries(sithLord, getClass(ClassType::SithLord), {});
-    EXPECT_EQ(getEntry(entries, SpellType::CrushOppositionI).availability, SpellAvailability::Known);
-    EXPECT_TRUE(spells->getLevelUpCandidates(sithLord, getClass(ClassType::SithLord), {}).empty());
 }
 
 TEST_F(GrantedPowersTest, should_chart_a_granted_power_but_not_offer_it) {

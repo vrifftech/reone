@@ -17,7 +17,6 @@
 
 #pragma once
 
-#include <map>
 #include <vector>
 
 #include "reone/game/d20/feats.h"
@@ -28,6 +27,12 @@
 #include "reone/gui/gui.h"
 
 namespace reone {
+
+namespace gui {
+
+class Button;
+
+} // namespace gui
 
 namespace game {
 
@@ -64,14 +69,17 @@ std::shared_ptr<gui::IconChain> addIconSelectionChain(
     IconChainLook look = IconChainLook::Selection);
 
 /**
- * Where each feat sits in a chain grid: a chain's feats fill its rows in
- * chain order, kIconSelectionColumnCount to a row, and every chain starts a
- * new row.
+ * Colours the Select button of the feat and power screens for the focused
+ * entry. TSL draws the text in the new-text colour, green for an entry that
+ * can neither be had nor chosen, and the border green for an entry that can
+ * be picked or taken back, dimmed otherwise. KotOR colours the text of an
+ * entry that can be picked or taken back blue and the border white, any
+ * other dimmed. The button's highlight keeps the layout's colours.
+ *
+ * @param pickable whether the entry can be picked or taken back: offered or chosen
+ * @param unavailable whether the entry is neither held, granted, offered nor chosen
  */
-std::map<FeatType, glm::ivec2> getFeatIconPositions(const std::vector<FeatDisplayEntry> &entries);
-
-/** Where each visible power sits in a chain grid, laid out as the feats are. */
-std::map<SpellType, glm::ivec2> getPowerIconPositions(const std::vector<SpellDisplayEntry> &entries);
+void styleSelectButton(gui::Button &button, bool tsl, bool pickable, bool unavailable);
 
 /** A chart node's tag: its feat's or power's number. */
 std::string chartTag(int id);

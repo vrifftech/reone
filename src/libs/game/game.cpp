@@ -7391,6 +7391,10 @@ void Game::commitTutorialWindow() {
     const auto request = *_tutorialPending;
     _tutorialPending.reset();
     if (!tutorialWindowsEnabled() || _party.isTutorialShown(request.id)) {
+        // What the window held back goes ahead without it.
+        if (request.onClosed) {
+            request.onClosed();
+        }
         return;
     }
     _party.setTutorialShown(request.id);

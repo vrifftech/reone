@@ -57,32 +57,6 @@ struct PowerChartRow {
     bool secret {false};
 };
 
-enum class SpellAvailability {
-    Hidden,
-    Known,
-    Chosen,
-    Selectable,
-    LockedClassLevel,
-    LockedMissingPrerequisite
-};
-
-struct SpellDisplayEntry {
-    SpellType type;
-    std::string name;
-    std::string description;
-    std::shared_ptr<graphics::Texture> icon;
-    std::vector<SpellType> prerequisites;
-    SpellAvailability availability {SpellAvailability::Hidden};
-    bool visible {false};
-    bool known {false};
-    bool chosen {false};
-    bool selectable {false};
-    std::optional<SpellType> displayParent;
-    SpellType chainRoot {SpellType::All};
-    int visualDepth {0};
-    int sourceOrder {0};
-};
-
 /**
  * A row of ranges.2da: the distances spells, perception, party following and
  * traps use; none where a cell is blank. Each use of a range says what a
@@ -154,19 +128,6 @@ public:
         const CreatureAttributes &attributes,
         const CreatureClass &clazz,
         const std::set<SpellType> &chosen) const = 0;
-    /**
-     * The entries of the powers screens: every spell, those the level-up
-     * screen offers to \p clazz visible.
-     *
-     * @param ownedForms true to show also the forms a TSL character owns, as
-     *        known, as the abilities screen does; the level-up screen leaves
-     *        them out, having no level for any class
-     */
-    virtual std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(
-        const CreatureAttributes &attributes,
-        const CreatureClass &clazz,
-        const std::set<SpellType> &chosen,
-        bool ownedForms = false) const = 0;
     /**
      * The powers an automatic level-up chooses, at most \p count of them, as
      * recommended for the character's side (recommendPowers), the lowest row
@@ -264,11 +225,6 @@ public:
         const CreatureAttributes &attributes,
         const CreatureClass &clazz,
         const std::set<SpellType> &chosen) const override;
-    std::vector<SpellDisplayEntry> getLevelUpDisplayEntries(
-        const CreatureAttributes &attributes,
-        const CreatureClass &clazz,
-        const std::set<SpellType> &chosen,
-        bool ownedForms = false) const override;
     std::vector<SpellType> getAutoLevelUpPowers(
         const CreatureAttributes &attributes,
         const CreatureClass &clazz,
