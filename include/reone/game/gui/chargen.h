@@ -38,6 +38,7 @@
 #include "chargen/quick.h"
 #include "chargen/quickorcustom.h"
 #include "chargen/skills.h"
+#include "skillinfobox.h"
 
 namespace reone {
 
@@ -75,10 +76,18 @@ public:
     /** The name entry takes typing. */
     bool wantsTextInput() const override { return _screen == CharGenScreen::Name; }
 
+    /** The titles of the boxes naming the feats and powers granted with a level. */
+    static constexpr int kGrantedFeatsStrRef = 42258;
+    static constexpr int kGrantedPowersStrRef = 111635;
     /** The lowest ability score a new character can have, and every score's start. */
     static constexpr int kMinAbilityScore = 8;
+    /** A new character starts balanced between the light and dark sides. */
+    static constexpr int kNewCharacterGoodEvil = 50;
     /** The title the ability, skill and feat screens show during a level-up. */
     static constexpr int kLevelUpTitleStrRef = 1071;
+    /** The prefixes of the feat and power screens' select and remove buttons. */
+    static constexpr int kSelectStrRef = 38455;
+    static constexpr int kRemoveStrRef = 38456;
 
     enum class Type {
         Quick,
@@ -140,6 +149,8 @@ public:
     CharGenSkills &skills() { return *_charGenSkills; }
     CharGenFeats &feats() { return *_charGenFeats; }
     CharGenPowers &powers() { return *_charGenPowers; }
+    /** The box naming granted or recommended feats and powers over the screens. */
+    SkillInfoBox &infoBox() { return *_infoBox; }
 
     /**
      * Opens the feats screen for the choice of the level's normal feats, or,
@@ -178,9 +189,6 @@ public:
      *        its good/evil band rather than its base portrait
      */
     std::string characterPortrait(bool goodEvilVariant) const;
-
-    /** @return whether the character is levelling up rather than being created */
-    bool isLevelUp() const { return _type == Type::LevelUp; }
 
     /** The level-up character's attributes with its coming level. */
     CreatureAttributes levelledAttributes() const;
@@ -286,6 +294,7 @@ private:
     std::unique_ptr<CharGenPowers> _charGenPowers;
     std::unique_ptr<NameEntry> _nameEntry;
     std::unique_ptr<LevelUpMenu> _levelUp;
+    std::unique_ptr<SkillInfoBox> _infoBox;
 
     // END Sub GUI
 
@@ -367,8 +376,17 @@ private:
      * @return the feats the grant lists as granted
      */
     std::vector<FeatType> addLevelFeats();
-    /** Gives the level-up character the powers its coming level grants. */
-    void addLevelPowers();
+    /**
+     * Gives the level-up character the powers its coming level grants.
+     *
+     * @return the powers the grant lists as granted
+     */
+    std::vector<SpellType> addLevelPowers();
+    /**
+     * Shows what a tutorial window holds back once it is dismissed, or at
+     * once when the window does not open.
+     */
+    void showAfterTutorial(int tutorial, const std::function<void()> &show);
     void changeScreen(CharGenScreen screen);
     /** Shows the quick panel, entering its current step again. */
     void openQuick();
@@ -399,6 +417,7 @@ private:
     void loadFeats();
     void loadPowers();
     void loadLevelUp();
+    void loadInfoBox();
 
     // END Loading
 };

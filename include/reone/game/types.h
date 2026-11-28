@@ -135,6 +135,11 @@ constexpr glm::vec3 kColorYellow = kK1ColorYellow;
 /** The green KotOR's in-game screens show raised values in, and both titles healing. */
 constexpr glm::vec3 kColorGreen = kK1ColorGreen;
 /**
+ * The grey both titles give a disabled icon or button's highlight and border,
+ * as KotOR's workbench button's frame with nothing to act on.
+ */
+constexpr glm::vec3 kColorDisabledIcon = kK1ColorDisabledIcon;
+/**
  * The white both titles' screens give a highlight or border that stands out,
  * as KotOR's workbench button's frame with something to act on.
  */
