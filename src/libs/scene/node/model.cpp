@@ -461,8 +461,25 @@ void ModelSceneNode::playBase(Animation &anim, std::shared_ptr<LipAnimation> lip
         // transition time from the last pose of the one it replaces.
         bool transition = false;
         if (!_animChannels.empty()) {
-            _animChannels[0].freeze = true;
-            _animChannels[0].transition = false;
+            auto &replaced = _animChannels[0];
+            // One still blending in is held as it is shown, mixed with the
+            // one beneath it, so the new animation blends from that pose.
+            if (replaced.transition && _animChannels.size() > 1) {
+                std::unordered_map<uint16_t, AnimationState> shown;
+                for (const auto *states : {&replaced.stateByNodeNumber, &_animChannels[1].stateByNodeNumber}) {
+                    for (const auto &[number, _] : *states) {
+                        auto node = _nodeByNumber.find(number);
+                        if (node != _nodeByNumber.end() && shown.count(number) == 0) {
+                            shown[number] = blendChannelStates(replaced, _animChannels[1], number, *node->second);
+                        }
+                    }
+                }
+                replaced.stateByNodeNumber = std::move(shown);
+                replaced.startByNodeNumber.clear();
+                replaced.weight = 1.0f;
+            }
+            replaced.freeze = true;
+            replaced.transition = false;
             transition = true;
         }
         _animChannels.push_front(AnimationChannel(anim, lipAnim, properties));
@@ -749,6 +766,10 @@ void ModelSceneNode::updateAnimationChannel(AnimationChannel &channel, float dt)
         float transitionTime = channel.anim->transitionTime();
         channel.weight = transitionTime > 0.0f ? glm::min(1.0f, channel.weight + dt / transitionTime) : 1.0f;
         channel.transition = channel.weight < 1.0f;
+        // Blended in, the channel no longer pulls from where the nodes stood.
+        if (!channel.transition) {
+            channel.startByNodeNumber.clear();
+        }
     }
 
     // Signal events between previous and current time, round the end of a
@@ -1063,7 +1084,8 @@ void ModelSceneNode::takeAnimationStates(AnimationState &into, const AnimationSt
     }
 }
 
-void ModelSceneNode::blendAnimationStates(AnimationState &into, const AnimationState &to, const AnimationState &beneath, const SceneNode &node, float weight) {
+void ModelSceneNode::blendAnimationStates(AnimationState &into, const AnimationState &to, const AnimationState &beneath,
+                                          AnimationState &start, const SceneNode &node, float weight) {
     const AnimatedKeys keys = animatedKeys(node.type());
     for (size_t i = 0; i < keys.floatCount; ++i) {
         const uint32_t bit = 1u << i;
@@ -1071,7 +1093,16 @@ void ModelSceneNode::blendAnimationStates(AnimationState &into, const AnimationS
             continue;
         }
         into.floatsKeyed |= bit;
-        into.floats[i] = (to.floatsKeyed & bit) ? glm::mix(animatedFloat(node, keys.floats[i]), to.floats[i], weight) : beneath.floats[i];
+        if (!(to.floatsKeyed & bit)) {
+            into.floats[i] = beneath.floats[i];
+            continue;
+        }
+        if (!(beneath.floatsKeyed & bit) && !(start.floatsKeyed & bit)) {
+            start.floats[i] = animatedFloat(node, keys.floats[i]);
+            start.floatsKeyed |= bit;
+        }
+        const float from = (beneath.floatsKeyed & bit) ? beneath.floats[i] : start.floats[i];
+        into.floats[i] = glm::mix(from, to.floats[i], weight);
     }
     for (size_t i = 0; i < keys.vectorCount; ++i) {
         const uint32_t bit = 1u << i;
@@ -1079,8 +1110,54 @@ void ModelSceneNode::blendAnimationStates(AnimationState &into, const AnimationS
             continue;
         }
         into.vectorsKeyed |= bit;
-        into.vectors[i] = (to.vectorsKeyed & bit) ? glm::mix(animatedVector(node, keys.vectors[i]), to.vectors[i], weight) : beneath.vectors[i];
+        if (!(to.vectorsKeyed & bit)) {
+            into.vectors[i] = beneath.vectors[i];
+            continue;
+        }
+        if (!(beneath.vectorsKeyed & bit) && !(start.vectorsKeyed & bit)) {
+            start.vectors[i] = animatedVector(node, keys.vectors[i]);
+            start.vectorsKeyed |= bit;
+        }
+        const glm::vec3 from = (beneath.vectorsKeyed & bit) ? beneath.vectors[i] : start.vectors[i];
+        into.vectors[i] = glm::mix(from, to.vectors[i], weight);
     }
+}
+
+ModelSceneNode::AnimationState ModelSceneNode::blendChannelStates(AnimationChannel &channel, const AnimationChannel &beneath,
+                                                                  uint16_t number, const SceneNode &node) {
+    AnimationState state1;
+    auto state1Iter = channel.stateByNodeNumber.find(number);
+    if (state1Iter != channel.stateByNodeNumber.end()) {
+        state1 = state1Iter->second;
+    }
+    AnimationState state2;
+    auto state2Iter = beneath.stateByNodeNumber.find(number);
+    if (state2Iter != beneath.stateByNodeNumber.end()) {
+        state2 = state2Iter->second;
+    }
+    // A channel blending in mixes each node it and the channel beneath
+    // animate, and each value they both key, from the pose the channel
+    // beneath holds toward its own by its weight, and a value only it keys
+    // from what the part showed as the blend began, so the blend runs the
+    // same at any frame rate.
+    AnimationState combined;
+    if (state1.flags & AnimationStateFlags::transform && state2.flags & AnimationStateFlags::transform) {
+        combined.flags |= AnimationStateFlags::transform;
+        combined.transform = blendTransforms(state2.transform, state1.transform, channel.weight);
+    } else if (state1.flags & AnimationStateFlags::transform) {
+        combined.flags |= AnimationStateFlags::transform;
+        combined.transform = state1.transform;
+    } else if (state2.flags & AnimationStateFlags::transform) {
+        combined.flags |= AnimationStateFlags::transform;
+        combined.transform = state2.transform;
+    }
+    // Where the part stood is kept only for a value only the channel
+    // blending in keys.
+    const bool keepsStart = ((state1.floatsKeyed & ~state2.floatsKeyed) | (state1.vectorsKeyed & ~state2.vectorsKeyed)) != 0;
+    AnimationState noStart;
+    AnimationState &start = keepsStart ? channel.startByNodeNumber[number] : noStart;
+    blendAnimationStates(combined, state1, state2, start, node, channel.weight);
+    return combined;
 }
 
 void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t layers) {
@@ -1095,37 +1172,16 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
             if (_animChannels.size() <= layers) {
                 break;
             }
-            const AnimationChannel &channel1 = _animChannels[layers];
-            AnimationState state1;
-            auto state1Iter = channel1.stateByNodeNumber.find(modelNode.number());
-            if (state1Iter != channel1.stateByNodeNumber.end()) {
-                state1 = state1Iter->second;
-            }
+            AnimationChannel &channel1 = _animChannels[layers];
             bool blend = _animBlendMode == AnimationBlendMode::Blend && channel1.transition && _animChannels.size() > layers + 1;
             if (blend) {
-                const AnimationChannel &channel2 = _animChannels[layers + 1];
-                AnimationState state2;
-                auto state2Iter = channel2.stateByNodeNumber.find(modelNode.number());
-                if (state2Iter != channel2.stateByNodeNumber.end()) {
-                    state2 = state2Iter->second;
-                }
-                // A channel blending in pulls each node it and the channel
-                // beneath animate from where the node is toward its own pose,
-                // and each value it keys from what the part shows toward its
-                // own, by its weight, so they close most of the way well
-                // before the weight is full.
-                if (state1.flags & AnimationStateFlags::transform && state2.flags & AnimationStateFlags::transform) {
-                    combined.flags |= AnimationStateFlags::transform;
-                    combined.transform = blendTransforms(sceneNode->localTransform(), state1.transform, channel1.weight);
-                } else if (state1.flags & AnimationStateFlags::transform) {
-                    combined.flags |= AnimationStateFlags::transform;
-                    combined.transform = state1.transform;
-                } else if (state2.flags & AnimationStateFlags::transform) {
-                    combined.flags |= AnimationStateFlags::transform;
-                    combined.transform = state2.transform;
-                }
-                blendAnimationStates(combined, state1, state2, *sceneNode, channel1.weight);
+                combined = blendChannelStates(channel1, _animChannels[layers + 1], modelNode.number(), *sceneNode);
             } else {
+                AnimationState state1;
+                auto state1Iter = channel1.stateByNodeNumber.find(modelNode.number());
+                if (state1Iter != channel1.stateByNodeNumber.end()) {
+                    state1 = state1Iter->second;
+                }
                 if (state1.flags & AnimationStateFlags::transform) {
                     combined.flags |= AnimationStateFlags::transform;
                     combined.transform = state1.transform;
@@ -1176,18 +1232,32 @@ void ModelSceneNode::applyAnimationStates(const ModelNode &modelNode, size_t lay
         // Layers go over the base from the oldest to the newest. Each pulls
         // the transform of every node it animates toward its own by its
         // weight, from what lies beneath or, where nothing beneath animates
-        // the node, from where the node is; its other states replace those
-        // beneath.
+        // the node, from where the node stood as the layer first pulled it;
+        // its other states replace those beneath.
         for (size_t i = layers; i-- > 0;) {
-            const AnimationChannel &channel = _animChannels[i];
+            AnimationChannel &channel = _animChannels[i];
             auto maybeState = channel.stateByNodeNumber.find(modelNode.number());
             if (maybeState == channel.stateByNodeNumber.end()) {
                 continue;
             }
             const AnimationState &state = maybeState->second;
             if (state.flags & AnimationStateFlags::transform) {
-                const glm::mat4 &beneath = (combined.flags & AnimationStateFlags::transform) ? combined.transform : sceneNode->localTransform();
-                combined.transform = channel.weight < 1.0f ? blendTransforms(beneath, state.transform, channel.weight) : state.transform;
+                if (channel.weight < 1.0f) {
+                    glm::mat4 beneath;
+                    if (combined.flags & AnimationStateFlags::transform) {
+                        beneath = combined.transform;
+                    } else {
+                        AnimationState &start = channel.startByNodeNumber[modelNode.number()];
+                        if (!(start.flags & AnimationStateFlags::transform)) {
+                            start.flags |= AnimationStateFlags::transform;
+                            start.transform = sceneNode->localTransform();
+                        }
+                        beneath = start.transform;
+                    }
+                    combined.transform = blendTransforms(beneath, state.transform, channel.weight);
+                } else {
+                    combined.transform = state.transform;
+                }
                 combined.flags |= AnimationStateFlags::transform;
             }
             takeAnimationStates(combined, state, false);

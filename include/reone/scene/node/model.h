@@ -96,6 +96,14 @@ public:
         bool transition {false}; /**< blending in over the channel beneath */
         bool finished {false};   /**< finished channels will be erased from the queue */
         float weight {1.0f};     /**< how far a layer, or a channel blending in, pulls the nodes toward its own state */
+        /**
+         * What each node showed as the channel first pulled it, of the
+         * transform and the values nothing beneath the channel animates:
+         * the channel pulls those from there, so its pull runs the same at
+         * any frame rate. A node is kept only for what it needs, and a
+         * channel blending in drops them all once it is blended in.
+         */
+        std::unordered_map<uint16_t, AnimationState> startByNodeNumber;
 
         AnimationChannel(graphics::Animation &anim, std::shared_ptr<graphics::LipAnimation> lipAnim, AnimationProperties properties) :
             anim(&anim),
@@ -414,10 +422,19 @@ private:
     static void takeAnimationStates(AnimationState &into, const AnimationState &from, bool onlyMissing);
     /**
      * Gives \p into the values but the transform of a channel blending in
-     * over another: a value \p to keys is pulled from what \p node shows now
-     * toward \p to's by \p weight; a value only \p beneath keys is its.
+     * over another: a value both key is mixed from \p beneath's toward
+     * \p to's by \p weight, a value only \p to keys is mixed from what
+     * \p node showed as the channel first pulled it, kept in \p start,
+     * toward \p to's, and a value only \p beneath keys is its.
      */
-    static void blendAnimationStates(AnimationState &into, const AnimationState &to, const AnimationState &beneath, const SceneNode &node, float weight);
+    static void blendAnimationStates(AnimationState &into, const AnimationState &to, const AnimationState &beneath,
+                                     AnimationState &start, const SceneNode &node, float weight);
+    /**
+     * What the node numbered \p number shows of \p channel blending in over
+     * \p beneath, at the channel's weight.
+     */
+    static AnimationState blendChannelStates(AnimationChannel &channel, const AnimationChannel &beneath, uint16_t number,
+                                             const SceneNode &node);
 
     static AnimationBlendMode getAnimationBlendMode(int flags);
 
