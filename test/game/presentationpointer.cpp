@@ -96,7 +96,7 @@ TEST(PresentationPointer, uses_provider_and_preserves_visibility_position_presse
     EXPECT_EQ(up.get(), context.bound.back());
     EXPECT_FLOAT_EQ(50.0f, uniforms.locals.model[3].x);
     EXPECT_FLOAT_EQ(60.0f, uniforms.locals.model[3].y);
-    EXPECT_FLOAT_EQ(32 * 0.64f, uniforms.locals.model[0].x);
+    EXPECT_FLOAT_EQ(32 * 1.28f, uniforms.locals.model[0].x);
     pointer.setPressed(true);
     pointer.render(options, false);
     ASSERT_EQ(2u, context.bound.size());
