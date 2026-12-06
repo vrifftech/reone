@@ -170,6 +170,13 @@ public:
     size_t remainingCopies(size_t collectionIndex) const;
     bool selectCard(size_t collectionIndex);
     bool removeChosenCard(size_t chosenIndex);
+    /** Puts a copy of the collection card in place of the chosen card. */
+    bool replaceChosenCard(size_t chosenIndex, size_t collectionIndex);
+    /**
+     * Swaps two chosen cards, or, when \p to lies past the chosen cards,
+     * moves the card to the end.
+     */
+    bool moveChosenCard(size_t from, size_t to);
     void clearChosenCards();
     bool canConfirmSetup() const;
     bool confirmSetup();

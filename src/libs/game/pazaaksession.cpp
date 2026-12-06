@@ -184,6 +184,29 @@ bool PazaakSession::removeChosenCard(size_t chosenIndex) {
     return true;
 }
 
+bool PazaakSession::replaceChosenCard(size_t chosenIndex, size_t collectionIndex) {
+    if (_screen != PazaakFlowScreen::Setup || chosenIndex >= _chosenCards.size() ||
+        _chosenCards[chosenIndex] == collectionIndex || remainingCopies(collectionIndex) == 0) {
+        return false;
+    }
+    _chosenCards[chosenIndex] = collectionIndex;
+    return true;
+}
+
+bool PazaakSession::moveChosenCard(size_t from, size_t to) {
+    if (_screen != PazaakFlowScreen::Setup || from >= _chosenCards.size() || from == to) {
+        return false;
+    }
+    if (to < _chosenCards.size()) {
+        std::swap(_chosenCards[from], _chosenCards[to]);
+    } else {
+        std::rotate(_chosenCards.begin() + static_cast<ptrdiff_t>(from),
+                    _chosenCards.begin() + static_cast<ptrdiff_t>(from) + 1,
+                    _chosenCards.end());
+    }
+    return true;
+}
+
 void PazaakSession::clearChosenCards() {
     if (_screen == PazaakFlowScreen::Setup) {
         _chosenCards.clear();
