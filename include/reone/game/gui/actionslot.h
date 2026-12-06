@@ -40,6 +40,7 @@ class Texture;
 namespace game {
 
 class Game;
+class Object;
 struct ContextAction;
 struct ServicesView;
 
@@ -140,6 +141,12 @@ void renderContextActionIconWithOpacity(const ContextAction &action, glm::mat4 t
 
 /** Draw the icon of \p action, dimmed unless \p enabled. */
 void renderContextActionIcon(const ContextAction &action, glm::mat4 transform, bool enabled, ServicesView &services);
+
+/**
+ * The name of \p action, an entry of \p target's menu, followed by the count
+ * of the items it uses when more than one is left.
+ */
+std::string targetEntryName(const ContextAction &action, const Object &target, const Game &game, ServicesView &services);
 
 } // namespace game
 } // namespace reone
