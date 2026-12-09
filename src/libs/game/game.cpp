@@ -7270,7 +7270,8 @@ void Game::setFeedbackOptions(const FeedbackOptions &options) {
 }
 
 // The tooltips' panel. KotOR has one for each screen height, scaled by the
-// screen's height over three quarters of the width the panel was made for.
+// screen's height over three quarters of the width the panel was made for;
+// it has none for 1280x1024, so heights from 960 take the 1280x960 one.
 // TSL has one for all, scaled from 800x600 keeping its shape.
 void Game::loadTooltipPanel() {
     const int width = _options.graphics.width;
@@ -7284,8 +7285,7 @@ void Game::loadTooltipPanel() {
             const char *resRef;
             int madeWidth;
         };
-        static constexpr std::array<Panel, 5> kPanels {{{1200, "tooltip16X12", 1600},
-                                                        {1024, "tooltip12x10", 1280},
+        static constexpr std::array<Panel, 4> kPanels {{{1200, "tooltip16X12", 1600},
                                                         {960, "tooltip12X9", 1280},
                                                         {768, "tooltip10X8", 1024},
                                                         {0, "tooltip8X6", 800}}};
