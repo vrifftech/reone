@@ -546,17 +546,20 @@ void GalaxyMap::close() {
     // Leaving the map keeps whatever destination was picked: the selection is
     // party state, not something this panel owns until it is accepted.
     _game.openInGame();
+    // The map goes with the sound of a panel going, however it is left.
+    _services.game.guiSounds.play(_services.game.guiSounds.getPanelRemoved());
 }
 
 uint32_t GalaxyMap::travelScriptCaller() const {
-    // K2 runs the travel script with an invalid caller; K1 runs it with none.
+    // Both games run the travel script with an invalid caller, which K1's run
+    // without a caller amounts to.
     return _game.isTSL() ? script::kObjectInvalid : 0;
 }
 
 void GalaxyMap::runTravelScript() {
     ScopedFlag running(_runningTravelScript);
     try {
-        // K2 hands the travel script no caller of its own.
+        // The travel script runs with an invalid caller.
         _game.scriptRunner().run(kTravelScript, travelScriptCaller());
     } catch (const std::exception &e) {
         error(str(boost::format("Galaxy map: %s failed: %s") % kTravelScript % std::string(e.what())));
