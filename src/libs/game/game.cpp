@@ -9135,6 +9135,7 @@ void Game::openStore(const std::shared_ptr<Store> &store) {
     }
     changeScreen(Screen::Store);
     _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+    endBark();
 }
 
 void Game::closeStore() {
@@ -9365,6 +9366,7 @@ void Game::openGalaxyMap(int initialPlanet) {
     // The map opens with the sound of a panel coming up.
     if (opened) {
         _services.game.guiSounds.play(_services.game.guiSounds.getPanelAdded());
+        endBark();
     }
 }
 
@@ -10671,6 +10673,16 @@ GameGUI *Game::guiForScreen(Screen screen) const {
         return nullptr; // the turret HUD is part of the player model set
     default:
         return nullptr;
+    }
+}
+
+// The store and the galaxy map end a bark under way, its sound with it, as
+// both games do as they open.
+void Game::endBark() {
+    setBarkBubbleText("", 0.0f);
+    if (_barkVoice) {
+        _barkVoice->stop();
+        _barkVoice.reset();
     }
 }
 
