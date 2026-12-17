@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include "reone/resource/types.h"
+#include <array>
 
 namespace reone {
 
@@ -31,9 +31,10 @@ namespace game {
  * Runtime galaxy map planet state, as the galaxy map script routines and the
  * galaxy map GUI see it.
  *
- * The two titles size this differently. K1 takes its planet list from content,
- * so rows above 15 are valid whenever planetary.2da defines them. K2 always
- * carries exactly 16 rows, whatever the table says.
+ * Both titles carry sixteen planets, numbered 0 to 15, whatever planetary.2da
+ * defines; any other number is never available or selectable. Each planet
+ * keeps the availability and selectability last set, as the value given; any
+ * but 0 counts as set.
  *
  * Availability and selectability are independent: a planet can be shown on the
  * map while remaining an invalid travel destination. Selection follows
@@ -41,29 +42,24 @@ namespace game {
  */
 class GalaxyMapState {
 public:
-    /** Row count K2 always carries, regardless of content. */
-    static constexpr int kTSLRowCount = 16;
+    /** The planets the map carries. */
+    static constexpr int kPlanetCount = 16;
 
     /** Number of legacy planet mask bits per half of PARTYTABLE's GlxyMapPlntMsk. */
     static constexpr int kPlanetMaskBits = 16;
 
-    /**
-     * Resize to a new game and drop all planet state.
-     *
-     * \param contentRowCount rows content defines, honoured by K1 only
-     */
-    void reset(resource::GameID gameId, int contentRowCount);
+    /** Drop all planet state. */
+    void reset();
 
-    /** Drop all planet state, keeping the row count content established. */
-    void clear();
+    int rowCount() const { return kPlanetCount; }
+    bool isValidRow(int row) const { return row >= 0 && row < kPlanetCount; }
 
-    int rowCount() const { return static_cast<int>(_available.size()); }
-    bool isValidRow(int row) const { return row >= 0 && row < rowCount(); }
-
-    void setAvailable(int row, bool value);
-    bool available(int row) const;
-    void setSelectable(int row, bool value);
-    bool selectable(int row) const;
+    void setAvailable(int row, int value);
+    /** The availability last set for the planet; 0 for a number outside the map. */
+    int available(int row) const;
+    void setSelectable(int row, int value);
+    /** The selectability last set for the planet; 0 for a number outside the map. */
+    int selectable(int row) const;
 
     int selectedPlanet() const { return _selected; }
 
@@ -86,8 +82,8 @@ public:
     void loadFromPartyTable(const resource::Gff &ptGff);
 
 private:
-    std::vector<bool> _available;
-    std::vector<bool> _selectable;
+    std::array<int, kPlanetCount> _available {};
+    std::array<int, kPlanetCount> _selectable {};
     int _selected {-1};
 };
 

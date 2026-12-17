@@ -49,54 +49,22 @@ uint32_t planetMask(std::initializer_list<int> available, std::initializer_list<
 
 } // namespace
 
-TEST(GalaxyMapState, k1_sizes_its_planet_list_from_content) {
+TEST(GalaxyMapState, both_games_carry_sixteen_planets) {
     GalaxyMapState state;
-    state.reset(GameID::KotOR, 8);
-
-    EXPECT_EQ(8, state.rowCount());
-}
-
-TEST(GalaxyMapState, k1_keeps_rows_above_fifteen_when_content_defines_them) {
-    GalaxyMapState state;
-    state.reset(GameID::KotOR, 24);
-    ASSERT_EQ(24, state.rowCount());
-
-    state.setAvailable(16, true);
-    state.setSelectable(23, true);
-
-    EXPECT_TRUE(state.available(16));
-    EXPECT_TRUE(state.selectable(23));
-    EXPECT_TRUE(state.trySelectPlanet(16));
-    EXPECT_EQ(16, state.selectedPlanet());
-}
-
-TEST(GalaxyMapState, k1_rejects_rows_content_does_not_define) {
-    GalaxyMapState state;
-    state.reset(GameID::KotOR, 3);
-
-    state.setAvailable(3, true);
-    state.setSelectable(3, true);
-
-    EXPECT_FALSE(state.available(3));
-    EXPECT_FALSE(state.selectable(3));
-}
-
-TEST(GalaxyMapState, k2_always_carries_sixteen_rows) {
-    GalaxyMapState state;
-
-    state.reset(GameID::TSL, 3);
+    state.reset();
     EXPECT_EQ(16, state.rowCount());
 
-    state.reset(GameID::TSL, 40);
-    EXPECT_EQ(16, state.rowCount());
+    state.setAvailable(16, 1);
+    state.setSelectable(16, 1);
 
-    state.reset(GameID::TSL, -1);
-    EXPECT_EQ(16, state.rowCount());
+    EXPECT_EQ(0, state.available(16));
+    EXPECT_EQ(0, state.selectable(16));
+    EXPECT_FALSE(state.trySelectPlanet(16));
 }
 
-TEST(GalaxyMapState, k2_treats_zero_and_fifteen_as_valid_rows) {
+TEST(GalaxyMapState, zero_and_fifteen_are_valid_rows) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
 
     state.setAvailable(0, true);
     state.setAvailable(15, true);
@@ -109,9 +77,9 @@ TEST(GalaxyMapState, k2_treats_zero_and_fifteen_as_valid_rows) {
     EXPECT_TRUE(state.selectable(15));
 }
 
-TEST(GalaxyMapState, k2_invalid_setters_do_nothing_and_invalid_getters_are_false) {
+TEST(GalaxyMapState, invalid_setters_do_nothing_and_invalid_getters_are_false) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
 
     state.setAvailable(-1, true);
     state.setAvailable(16, true);
@@ -126,7 +94,7 @@ TEST(GalaxyMapState, k2_invalid_setters_do_nothing_and_invalid_getters_are_false
 
 TEST(GalaxyMapState, availability_and_selectability_are_independent) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
 
     state.setAvailable(4, true);
     EXPECT_TRUE(state.available(4));
@@ -139,7 +107,7 @@ TEST(GalaxyMapState, availability_and_selectability_are_independent) {
 
 TEST(GalaxyMapState, selection_follows_availability_alone) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     state.setAvailable(2, true);
 
     // Available but not selectable is still a selection the map can make.
@@ -149,7 +117,7 @@ TEST(GalaxyMapState, selection_follows_availability_alone) {
 
 TEST(GalaxyMapState, a_failed_selection_leaves_the_previous_one_in_place) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     state.setAvailable(3, true);
     state.setSelectable(7, true);
     ASSERT_TRUE(state.trySelectPlanet(3));
@@ -165,19 +133,19 @@ TEST(GalaxyMapState, a_failed_selection_leaves_the_previous_one_in_place) {
 
 TEST(GalaxyMapState, nothing_is_selected_by_default) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
 
     EXPECT_EQ(-1, state.selectedPlanet());
 }
 
 TEST(GalaxyMapState, a_reset_drops_planet_state_and_the_selection) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     state.setAvailable(1, true);
     state.setSelectable(1, true);
     ASSERT_TRUE(state.trySelectPlanet(1));
 
-    state.reset(GameID::TSL, 0);
+    state.reset();
 
     EXPECT_FALSE(state.available(1));
     EXPECT_FALSE(state.selectable(1));
@@ -186,7 +154,7 @@ TEST(GalaxyMapState, a_reset_drops_planet_state_and_the_selection) {
 
 TEST(GalaxyMapStateLoad, mask_bits_map_to_availability_and_selectability) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     auto ptGff = newPartyTable({
         Gff::Field::newDword("GlxyMapPlntMsk", planetMask({0, 5, 15}, {5, 15})),
         Gff::Field::newInt("GlxyMapSelPnt", 5)});
@@ -207,7 +175,7 @@ TEST(GalaxyMapStateLoad, mask_bits_map_to_availability_and_selectability) {
 
 TEST(GalaxyMapStateLoad, a_missing_galaxy_map_struct_leaves_safe_defaults) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     Gff ptGff(0xffffffff, std::vector<Gff::Field> {Gff::Field::newDword("PT_GOLD", 100)});
 
     state.loadFromPartyTable(ptGff);
@@ -221,7 +189,7 @@ TEST(GalaxyMapStateLoad, a_missing_galaxy_map_struct_leaves_safe_defaults) {
 
 TEST(GalaxyMapStateLoad, missing_fields_leave_safe_defaults) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     auto ptGff = newPartyTable({});
 
     state.loadFromPartyTable(*ptGff);
@@ -235,7 +203,7 @@ TEST(GalaxyMapStateLoad, missing_fields_leave_safe_defaults) {
 
 TEST(GalaxyMapStateLoad, a_selected_planet_outside_the_row_range_falls_back_to_none) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     auto ptGff = newPartyTable({
         Gff::Field::newDword("GlxyMapPlntMsk", planetMask({0}, {0})),
         Gff::Field::newInt("GlxyMapSelPnt", 40)});
@@ -247,7 +215,7 @@ TEST(GalaxyMapStateLoad, a_selected_planet_outside_the_row_range_falls_back_to_n
 
 TEST(GalaxyMapStateLoad, k2_planet_count_bounds_the_flags_taken_from_the_mask) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     auto ptGff = newPartyTable({
         Gff::Field::newDword("GlxyMapNumPnts", 3),
         Gff::Field::newDword("GlxyMapPlntMsk", planetMask({1, 9}, {1, 9})),
@@ -261,43 +229,9 @@ TEST(GalaxyMapStateLoad, k2_planet_count_bounds_the_flags_taken_from_the_mask) {
     EXPECT_EQ(1, state.selectedPlanet());
 }
 
-TEST(GalaxyMapStateLoad, k1_takes_mask_flags_for_the_rows_content_defines) {
-    GalaxyMapState state;
-    state.reset(GameID::KotOR, 20);
-    auto ptGff = newPartyTable({
-        Gff::Field::newDword("GlxyMapPlntMsk", planetMask({0, 15}, {15})),
-        Gff::Field::newInt("GlxyMapSelPnt", 15)});
-
-    state.loadFromPartyTable(*ptGff);
-
-    EXPECT_TRUE(state.available(0));
-    EXPECT_TRUE(state.available(15));
-    EXPECT_TRUE(state.selectable(15));
-    // Rows beyond the legacy mask stay untouched, and remain settable content.
-    EXPECT_FALSE(state.available(16));
-    state.setAvailable(16, true);
-    EXPECT_TRUE(state.available(16));
-    EXPECT_EQ(15, state.selectedPlanet());
-}
-
-TEST(GalaxyMapState, a_clear_drops_planet_state_but_keeps_the_row_count) {
-    GalaxyMapState state;
-    state.reset(GameID::KotOR, 24);
-    state.setAvailable(20, true);
-    state.setSelectable(20, true);
-    ASSERT_TRUE(state.trySelectPlanet(20));
-
-    state.clear();
-
-    EXPECT_EQ(24, state.rowCount());
-    EXPECT_FALSE(state.available(20));
-    EXPECT_FALSE(state.selectable(20));
-    EXPECT_EQ(-1, state.selectedPlanet());
-}
-
 TEST(GalaxyMapStateLoad, a_full_planet_count_takes_the_whole_mask) {
     GalaxyMapState state;
-    state.reset(GameID::TSL, 0);
+    state.reset();
     // Both titles write the count as a dword, and both write sixteen.
     auto ptGff = newPartyTable({
         Gff::Field::newDword("GlxyMapNumPnts", 16),

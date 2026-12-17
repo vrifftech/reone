@@ -4420,10 +4420,7 @@ void Game::replacePartyTable(PartyTable table) {
 }
 
 void Game::resetGalaxyMap() {
-    // K1 takes its planet count from content; K2 ignores the table and always
-    // carries sixteen rows.
-    auto planetary = _services.resource.twoDas.get("planetary");
-    _party.galaxyMap().reset(_gameId, planetary ? planetary->getRowCount() : 0);
+    _party.galaxyMap().reset();
 }
 
 void Game::deserializeGalaxyMap(resource::Gff &ptGff) {
@@ -9721,7 +9718,7 @@ void Game::sendAttack(Creature &attacker, const std::shared_ptr<Object> &target,
     }
     // TSL ignores attacks on Nihilus while his local boolean 52 is set.
     if (isTSL()) {
-        auto nihilus = _module->area()->getObjectByTag(kNihilusTag);
+        auto nihilus = _module->area()->getTaggedObject(kNihilusTag);
         if (nihilus && nihilus == target && nihilus->getLocalBoolean(kNihilusUnassailableBoolean)) {
             return;
         }

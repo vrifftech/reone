@@ -38,12 +38,12 @@ namespace {
  */
 class RoutineHarness : boost::noncopyable {
 public:
-    RoutineHarness(GameID gameId, int contentRowCount) :
+    explicit RoutineHarness(GameID gameId) :
         _game(gameId, "", testEngine().options(), testEngine().services(), _console),
         _routines(gameId, &_game, &testEngine().services()) {
 
         _routines.init();
-        _game.party().galaxyMap().reset(gameId, contentRowCount);
+        _game.party().galaxyMap().reset();
     }
 
     Variable call(const std::string &name, std::vector<Variable> args) {
@@ -74,7 +74,7 @@ class GalaxyMapRoutines : public ::testing::TestWithParam<GameID> {};
 } // namespace
 
 TEST_P(GalaxyMapRoutines, set_and_get_planet_available_round_trip) {
-    RoutineHarness harness(GetParam(), 16);
+    RoutineHarness harness(GetParam());
 
     callSet(harness, "SetPlanetAvailable", 3, 1);
 
@@ -86,7 +86,7 @@ TEST_P(GalaxyMapRoutines, set_and_get_planet_available_round_trip) {
 }
 
 TEST_P(GalaxyMapRoutines, set_and_get_planet_selectable_round_trip) {
-    RoutineHarness harness(GetParam(), 16);
+    RoutineHarness harness(GetParam());
 
     callSet(harness, "SetPlanetSelectable", 3, 1);
 
@@ -97,18 +97,18 @@ TEST_P(GalaxyMapRoutines, set_and_get_planet_selectable_round_trip) {
     EXPECT_EQ(0, callGetInt(harness, "GetPlanetSelectable", 3));
 }
 
-TEST_P(GalaxyMapRoutines, boolean_setters_canonicalize_any_non_zero_value) {
-    RoutineHarness harness(GetParam(), 16);
+TEST_P(GalaxyMapRoutines, setters_keep_the_value_given) {
+    RoutineHarness harness(GetParam());
 
     callSet(harness, "SetPlanetAvailable", 2, 7);
     callSet(harness, "SetPlanetSelectable", 2, -3);
 
-    EXPECT_EQ(1, callGetInt(harness, "GetPlanetAvailable", 2));
-    EXPECT_EQ(1, callGetInt(harness, "GetPlanetSelectable", 2));
+    EXPECT_EQ(7, callGetInt(harness, "GetPlanetAvailable", 2));
+    EXPECT_EQ(-3, callGetInt(harness, "GetPlanetSelectable", 2));
 }
 
 TEST_P(GalaxyMapRoutines, availability_and_selectability_are_set_independently) {
-    RoutineHarness harness(GetParam(), 16);
+    RoutineHarness harness(GetParam());
 
     callSet(harness, "SetPlanetAvailable", 6, 1);
 
@@ -117,7 +117,7 @@ TEST_P(GalaxyMapRoutines, availability_and_selectability_are_set_independently) 
 }
 
 TEST_P(GalaxyMapRoutines, get_selected_planet_is_none_until_one_is_selected) {
-    RoutineHarness harness(GetParam(), 16);
+    RoutineHarness harness(GetParam());
 
     EXPECT_EQ(-1, harness.call("GetSelectedPlanet", {}).intValue);
 
@@ -128,7 +128,7 @@ TEST_P(GalaxyMapRoutines, get_selected_planet_is_none_until_one_is_selected) {
 }
 
 TEST_P(GalaxyMapRoutines, rows_zero_and_fifteen_are_valid) {
-    RoutineHarness harness(GetParam(), 16);
+    RoutineHarness harness(GetParam());
 
     callSet(harness, "SetPlanetAvailable", 0, 1);
     callSet(harness, "SetPlanetAvailable", 15, 1);
@@ -137,16 +137,8 @@ TEST_P(GalaxyMapRoutines, rows_zero_and_fifteen_are_valid) {
     EXPECT_EQ(1, callGetInt(harness, "GetPlanetAvailable", 15));
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    BothGames,
-    GalaxyMapRoutines,
-    ::testing::Values(GameID::KotOR, GameID::TSL),
-    [](const ::testing::TestParamInfo<GameID> &info) {
-        return info.param == GameID::TSL ? "TSL" : "KotOR";
-    });
-
-TEST(GalaxyMapRoutinesTSL, rows_outside_zero_to_fifteen_are_rejected) {
-    RoutineHarness harness(GameID::TSL, 16);
+TEST_P(GalaxyMapRoutines, rows_outside_zero_to_fifteen_are_rejected) {
+    RoutineHarness harness(GetParam());
 
     callSet(harness, "SetPlanetAvailable", -1, 1);
     callSet(harness, "SetPlanetAvailable", 16, 1);
@@ -159,16 +151,10 @@ TEST(GalaxyMapRoutinesTSL, rows_outside_zero_to_fifteen_are_rejected) {
     EXPECT_EQ(0, callGetInt(harness, "GetPlanetSelectable", 16));
 }
 
-TEST(GalaxyMapRoutinesKotOR, rows_above_fifteen_work_when_content_defines_them) {
-    RoutineHarness harness(GameID::KotOR, 24);
-
-    callSet(harness, "SetPlanetAvailable", 20, 1);
-    callSet(harness, "SetPlanetSelectable", 20, 1);
-
-    EXPECT_EQ(1, callGetInt(harness, "GetPlanetAvailable", 20));
-    EXPECT_EQ(1, callGetInt(harness, "GetPlanetSelectable", 20));
-
-    // And a row content does not define is still rejected.
-    callSet(harness, "SetPlanetAvailable", 24, 1);
-    EXPECT_EQ(0, callGetInt(harness, "GetPlanetAvailable", 24));
-}
+INSTANTIATE_TEST_SUITE_P(
+    BothGames,
+    GalaxyMapRoutines,
+    ::testing::Values(GameID::KotOR, GameID::TSL),
+    [](const ::testing::TestParamInfo<GameID> &info) {
+        return info.param == GameID::TSL ? "TSL" : "KotOR";
+    });

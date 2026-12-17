@@ -157,7 +157,7 @@ protected:
         _game->initLocalServices();
         _map = std::make_unique<GalaxyMap>(*_game, _engine.services());
         GalaxyMapTestAccess::setPlanetary(*_map, newPlanetary());
-        _game->party().galaxyMap().reset(GameID::KotOR, 3);
+        _game->party().galaxyMap().reset();
     }
 
     /** Attach a real scene graph, so previews are real animated scene nodes. */
@@ -521,7 +521,7 @@ protected:
         _game->initLocalServices();
         _map = std::make_unique<GalaxyMap>(*_game, _engine.services());
         GalaxyMapTestAccess::setPlanetary(*_map, newTSLPlanetary());
-        _game->party().galaxyMap().reset(GameID::TSL, 0);
+        _game->party().galaxyMap().reset();
     }
 
     std::shared_ptr<gui::Button> newButton(std::string tag) {
