@@ -114,6 +114,13 @@ public:
     /** Recover one interrupted transaction identified by the target slot. */
     SaveSlotPublishResult recover(
         const resource::SaveSlotDescriptor &target) const noexcept;
+
+    /**
+     * Recover every transaction interrupted below the saves directory: the
+     * old save goes back in its place, unless the new one is there whole. A
+     * new save never finished is removed.
+     */
+    void recoverInterrupted(const std::filesystem::path &savesDirectory) const noexcept;
 };
 
 } // namespace game

@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_set>
 
 #include <boost/algorithm/string/case_conv.hpp>
@@ -33,6 +34,7 @@
 #include "reone/resource/parser/gff/gvt.h"
 #include "reone/resource/parser/gff/ifo.h"
 #include "reone/resource/parser/gff/nfo.h"
+#include "reone/system/logutil.h"
 #include "reone/system/stream/memoryinput.h"
 
 namespace reone {
@@ -58,6 +60,11 @@ constexpr const char *kNfoName = "savenfo.res";
 constexpr const char *kPlayerInfoName = "pifo.ifo";
 constexpr const char *kScreenshotName = "Screen.tga";
 constexpr const char *kMarkerMagic = "SAVE_TRANSACTION";
+constexpr const char *kMarkerPrefix = ".save-transaction-";
+constexpr const char *kMarkerExtension = ".marker";
+constexpr const char *kStagingInfix = ".save-staging-";
+constexpr const char *kBackupInfix = ".save-backup-";
+constexpr size_t kSuffixLength = 32;
 
 enum class TransactionPhase {
     CandidateValidated = 1,
@@ -179,7 +186,26 @@ std::filesystem::path markerPath(const SaveSlotDescriptor &target) {
     std::ostringstream hash;
     hash << std::hex << fnv1a(name.data(), name.size());
     return target.directory.parent_path() /
-           (".save-transaction-" + hash.str() + ".marker");
+           (kMarkerPrefix + hash.str() + kMarkerExtension);
+}
+
+// Whether \p suffix is one uniqueSuffix gives.
+bool isUniqueSuffix(const std::string &suffix) {
+    return suffix.size() == kSuffixLength &&
+           std::all_of(suffix.begin(), suffix.end(), [](unsigned char value) {
+               return std::isxdigit(value) != 0;
+           });
+}
+
+// The target a candidate folder was staged for, by the folder's name; none for
+// any other name.
+std::optional<std::string> stagedTargetName(const std::string &name) {
+    const auto infix = name.rfind(kStagingInfix);
+    if (name.empty() || name.front() != '.' || infix == std::string::npos || infix < 2 ||
+        !isUniqueSuffix(name.substr(infix + std::string_view(kStagingInfix).size()))) {
+        return std::nullopt;
+    }
+    return name.substr(1, infix - 1);
 }
 
 bool isSafeSiblingName(const std::string &name) {
@@ -946,16 +972,13 @@ TransactionMarker readMarker(const std::filesystem::path &path) {
         (!marker.backupName.empty() && !isSafeSiblingName(marker.backupName))) {
         throw std::runtime_error("Unsafe path in save transaction marker");
     }
-    auto candidatePrefix = "." + marker.targetName + ".save-staging-";
-    auto backupPrefix = "." + marker.targetName + ".save-backup-";
+    auto candidatePrefix = "." + marker.targetName + kStagingInfix;
+    auto backupPrefix = "." + marker.targetName + kBackupInfix;
     if (marker.candidateName.rfind(candidatePrefix, 0) != 0) {
         throw std::runtime_error("Candidate path is not bound to marker target");
     }
     auto identity = marker.candidateName.substr(candidatePrefix.size());
-    if (identity.size() != 32 ||
-        !std::all_of(identity.begin(), identity.end(), [](unsigned char value) {
-            return std::isxdigit(value) != 0;
-        }) ||
+    if (!isUniqueSuffix(identity) ||
         (!marker.backupName.empty() &&
          marker.backupName != backupPrefix + identity)) {
         throw std::runtime_error("Transaction sibling identity is invalid");
@@ -1030,77 +1053,69 @@ SaveSlotPublishResult recoverInternal(const SaveSlotDescriptor &target) {
     auto candidateExists = std::filesystem::exists(candidate);
     auto backupExists = !backup.empty() && std::filesystem::exists(backup);
 
-    std::shared_ptr<const SaveWorkingState> state;
     std::string message;
-    if (!targetExists && candidateExists && !backupExists &&
-        marker.backupName.empty()) {
-        // Interrupted new-slot publication before the candidate was committed.
+    if (marker.phase >= TransactionPhase::NewTargetReopened) {
+        // The new target was read back whole: only the clearing up is left,
+        // whatever has become of the target since.
+        removeTree(backup);
+        removeTree(candidate);
+        message = "Finished clearing up after a published save";
+    } else if (!targetExists && !backupExists) {
+        // Nothing durable is left: a new slot's save was never committed.
         removeTree(candidate);
         std::filesystem::remove(markerFile);
         return failure(
             SaveSlotPublishError::RecoveryFailure,
-            "Discarded an uncommitted new-slot candidate; no durable target exists");
-    } else if (targetExists && candidateExists && !backupExists) {
-        // Case A: the old target is still authoritative.
-        state = validateSlot(target.directory).state;
-        removeTree(candidate);
-        message = "Discarded an uncommitted validated candidate";
-    } else if (!targetExists && candidateExists && backupExists) {
-        // Case B: restore the old target.
-        validateSlot(backup);
+            "Discarded an uncommitted candidate; no durable target exists");
+    } else if (!targetExists) {
+        // The old target was moved away and the new one never took its place.
         std::filesystem::rename(backup, target.directory);
         removeTree(candidate);
-        state = validateSlot(target.directory).state;
         message = "Restored the old target after an interrupted backup rename";
-    } else if (targetExists && !candidateExists && backupExists) {
-        // Case C: prefer a structurally valid new target, otherwise roll back.
+    } else if (backupExists) {
+        // Prefer a structurally valid new target, otherwise roll back.
+        bool valid = true;
         try {
-            state = validateSlot(target.directory).state;
+            validateSlot(target.directory);
+        } catch (const std::exception &) {
+            valid = false;
+        }
+        if (valid) {
             removeTree(backup);
             message = "Finalized a valid newly published target";
-        } catch (...) {
-            validateSlot(backup);
+        } else {
             removeTree(target.directory);
             std::filesystem::rename(backup, target.directory);
-            state = validateSlot(target.directory).state;
             message = "Rejected an invalid new target and restored the old target";
         }
-    } else if (targetExists && !candidateExists && !backupExists) {
-        // A new-slot target after rename, or a stale marker after cleanup.
-        try {
-            state = validateSlot(target.directory).state;
-            message = marker.phase >= TransactionPhase::NewTargetPublished
-                          ? "Finalized a valid newly published slot"
-                          : "Removed a stale transaction marker";
-        } catch (...) {
-            if (marker.phase >= TransactionPhase::NewTargetPublished &&
-                marker.backupName.empty()) {
-                removeTree(target.directory);
-                std::filesystem::remove(markerFile);
-            }
-            throw;
-        }
-    } else if (targetExists && candidateExists && backupExists) {
-        // A lagging phase write after backup: target is the new candidate only
-        // if its bytes validate. Candidate itself is redundant in either case.
-        try {
-            state = validateSlot(target.directory).state;
-            removeTree(candidate);
-            removeTree(backup);
-            message = "Finalized a valid target from a lagging transaction phase";
-        } catch (...) {
-            validateSlot(backup);
-            removeTree(target.directory);
-            std::filesystem::rename(backup, target.directory);
-            removeTree(candidate);
-            state = validateSlot(target.directory).state;
-            message = "Restored the old target from a lagging transaction phase";
-        }
+        removeTree(candidate);
+    } else if (candidateExists) {
+        // The old target is still in place.
+        removeTree(candidate);
+        message = "Discarded an uncommitted validated candidate";
     } else {
-        throw std::runtime_error(
-            "Transaction artifacts do not describe a recoverable slot state");
+        // A new-slot target after rename, or a stale marker after cleanup.
+        message = marker.phase >= TransactionPhase::NewTargetPublished
+                      ? "Finalized a newly published slot"
+                      : "Removed a stale transaction marker";
     }
     std::filesystem::remove(markerFile);
+
+    // An old target is kept as it was, whole save or not, and so is a new one
+    // once read back whole; a new slot's target never read back is kept only
+    // when it is a whole save.
+    std::shared_ptr<const SaveWorkingState> state;
+    try {
+        state = validateSlot(target.directory).state;
+    } catch (const std::exception &e) {
+        if (marker.backupName.empty() && marker.phase == TransactionPhase::NewTargetPublished) {
+            removeTree(target.directory);
+            message = "Removed an invalid newly published slot";
+        }
+        return failure(
+            SaveSlotPublishError::RecoveryFailure,
+            message + "; the target does not read as a whole save: " + e.what());
+    }
 
     SaveSlotPublishResult result;
     result.publishedSlot = target;
@@ -1153,12 +1168,10 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         }
 
         markerFile = markerPath(input.target);
+        // An interrupted transaction is cleared away first, whatever it leaves
+        // in the target; one that cannot be cleared throws.
         if (std::filesystem::exists(markerFile)) {
-            auto recovered = recoverInternal(input.target);
-            if (!recovered) {
-                recovered.error = SaveSlotPublishError::RecoveryFailure;
-                return recovered;
-            }
+            recoverInternal(input.target);
         }
 
         ExpectedSlot expected;
@@ -1176,8 +1189,8 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         auto parent = input.target.directory.parent_path();
         auto suffix = uniqueSuffix();
         auto targetName = input.target.directory.filename().string();
-        candidatePath = parent / ("." + targetName + ".save-staging-" + suffix);
-        backupPath = parent / ("." + targetName + ".save-backup-" + suffix);
+        candidatePath = parent / ("." + targetName + kStagingInfix + suffix);
+        backupPath = parent / ("." + targetName + kBackupInfix + suffix);
         if (std::filesystem::exists(candidatePath) ||
             std::filesystem::exists(backupPath) ||
             !std::filesystem::create_directory(candidatePath)) {
@@ -1241,8 +1254,14 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         }
 
         std::filesystem::rename(candidatePath, input.target.directory);
+        // The new target is in place: a marker that cannot be brought up to
+        // date fails nothing, as recovery finds the target without it.
         marker.phase = TransactionPhase::NewTargetPublished;
-        writeMarker(markerFile, marker);
+        try {
+            writeMarker(markerFile, marker);
+        } catch (const std::exception &e) {
+            warn("Unable to update a save transaction marker: " + std::string(e.what()), LogChannel::Game);
+        }
         if (inject(input, SaveSlotPublishCheckpoint::CorruptPublishedTarget)) {
             writeFile(input.target.archive, ByteBuffer {'b', 'a', 'd'});
         }
@@ -1289,8 +1308,6 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
                 SaveSlotPublishError::ReopenFailure,
                 "Reopened durable state failed representative reads");
         }
-        marker.phase = TransactionPhase::NewTargetReopened;
-        writeMarker(markerFile, marker);
 
         SaveSlotPublishResult result;
         result.publishedSlot = input.target;
@@ -1299,14 +1316,14 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         result.durable = true;
         result.message = "Durable save slot published and reopened";
 
-        if (inject(input, SaveSlotPublishCheckpoint::BeforeBackupCleanup)) {
-            result.error = SaveSlotPublishError::CleanupFailure;
-            result.cleanupPending = true;
-            result.message =
-                "Durable save published; transaction cleanup remains pending";
-            return result;
-        }
+        // The old target goes only once the marker says the new one was read
+        // back whole. What cannot be cleared up now is left for later.
         try {
+            marker.phase = TransactionPhase::NewTargetReopened;
+            writeMarker(markerFile, marker);
+            if (inject(input, SaveSlotPublishCheckpoint::BeforeBackupCleanup)) {
+                throw std::runtime_error("Injected failure before backup cleanup");
+            }
             if (!marker.backupName.empty()) {
                 removeTree(backupPath);
             }
@@ -1322,10 +1339,13 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         return failure(SaveSlotPublishError::InvalidInput, e.what());
     } catch (const std::exception &e) {
         // Before a marker exists, an internally named candidate is safe to
-        // discard. Once a marker exists, leave artifacts for explicit recovery.
+        // discard. Once a marker exists, the old target goes back in its
+        // place, unless the new one is there whole. When that fails too, the
+        // marker and its folders stay for recoverInterrupted.
         try {
-            if (!markerFile.empty() && !std::filesystem::exists(markerFile) &&
-                !candidatePath.empty()) {
+            if (!markerFile.empty() && std::filesystem::exists(markerFile)) {
+                recoverInternal(input.target);
+            } else if (!candidatePath.empty()) {
                 removeTree(candidatePath);
             }
         } catch (...) {
@@ -1335,6 +1355,58 @@ SaveSlotPublishResult SaveSlotPublisher::publish(
         return failure(
             SaveSlotPublishError::TransactionFailure,
             "Unknown durable save publication failure");
+    }
+}
+
+void SaveSlotPublisher::recoverInterrupted(
+    const std::filesystem::path &savesDirectory) const noexcept {
+    try {
+        std::vector<std::filesystem::path> markers;
+        std::vector<std::filesystem::path> candidates;
+        std::error_code error;
+        for (const auto &entry : std::filesystem::directory_iterator(savesDirectory, error)) {
+            try {
+                const auto &path = entry.path();
+                const auto name = path.filename().string();
+                if (path.extension() == kMarkerExtension && name.rfind(kMarkerPrefix, 0) == 0) {
+                    markers.push_back(path);
+                } else if (stagedTargetName(name)) {
+                    candidates.push_back(path);
+                }
+            } catch (const std::exception &e) {
+                warn("Unable to read a name among the saves: " + std::string(e.what()), LogChannel::Game);
+            }
+        }
+        for (const auto &path : markers) {
+            try {
+                const auto directory = savesDirectory / readMarker(path).targetName;
+                const auto result = recover({directory, directory / kArchiveName});
+                const auto message = "Interrupted save '" + directory.filename().string() + "': " + result.message;
+                if (result) {
+                    info(message, LogChannel::Game);
+                } else {
+                    warn(message, LogChannel::Game);
+                }
+            } catch (const std::exception &e) {
+                warn("Unable to recover an interrupted save: " + std::string(e.what()), LogChannel::Game);
+            }
+        }
+        // A candidate without a marker was never finished, and nothing else
+        // removes it.
+        for (const auto &path : candidates) {
+            try {
+                const auto directory = savesDirectory / *stagedTargetName(path.filename().string());
+                if (std::filesystem::exists(path) &&
+                    !std::filesystem::exists(markerPath({directory, directory / kArchiveName}))) {
+                    removeTree(path);
+                    info("Removed an unfinished save of '" + directory.filename().string() + "'", LogChannel::Game);
+                }
+            } catch (const std::exception &e) {
+                warn("Unable to remove an unfinished save: " + std::string(e.what()), LogChannel::Game);
+            }
+        }
+    } catch (const std::exception &e) {
+        warn("Unable to look for interrupted saves: " + std::string(e.what()), LogChannel::Game);
     }
 }
 

@@ -947,6 +947,9 @@ void Game::init() {
     setEnvironmentalEffects(_options.audio.environmentalEffects);
 
     _moduleNames = _services.resource.director.moduleNames();
+    // A save cut short when the game last ran is undone, or finished if it was
+    // all written, before any is listed.
+    SaveSlotPublisher().recoverInterrupted(savedGamesDirectory(_path));
     _saveNames = _services.resource.director.saveNames();
 
     // No movie plays at start-up: the main menu opens, and its music starts,
